@@ -120,5 +120,14 @@ addressBar.addEventListener('keydown', (e) => {
 addressBar.addEventListener('focus', () => addressBar.select());
 
 window.__cryoFocusAddress = function() { addressBar.focus(); addressBar.select(); };
+
+window.addEventListener('keydown', function(e) {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && !e.shiftKey && e.key.toLowerCase() === 't') { e.preventDefault(); post({action:'new_tab'}); }
+  else if (ctrl && e.key.toLowerCase() === 'w') { e.preventDefault(); post({action:'close_current_tab'}); }
+  else if (ctrl && e.key.toLowerCase() === 'l') { e.preventDefault(); window.__cryoFocusAddress(); }
+  else if (ctrl && e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); post({action:'next_tab'}); }
+  else if (ctrl && e.key === 'Tab' && e.shiftKey) { e.preventDefault(); post({action:'prev_tab'}); }
+}, true);
 "#
 }

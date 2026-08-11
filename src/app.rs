@@ -12,6 +12,7 @@ use wry::{Rect, WebView, WebViewBuilder};
 use crate::chrome;
 use crate::homepage;
 use crate::settings::{Settings, Theme};
+use crate::shortcuts::SHORTCUT_SCRIPT;
 
 struct Tab {
     id: u64,
@@ -145,14 +146,18 @@ fn build_content_webview(shared: SharedState, window: &Window, id: u64) -> WebVi
     let ipc_shared = shared.clone();
     let title_shared = shared.clone();
 
-    WebViewBuilder::new()
+    let mut builder = WebViewBuilder::new()
         .with_visible(false)
         .with_ipc_handler(move |req: Request<String>| {
             handle_ipc(&ipc_shared, req.body());
         })
         .with_document_title_changed_handler(move |title: String| {
             update_tab_title(&title_shared, id, &title);
-        })
+        });
+    if cfg!(feature = "global-shortcuts") {
+        builder = builder.with_initialization_script(SHORTCUT_SCRIPT);
+    }
+    builder
         .build_as_child(window)
         .expect("failed to build content webview")
 }
@@ -328,6 +333,41 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "focus_address" => {
+            if cfg!(feature = "global-shortcuts") {
+                if let Some(chrome) = &shared.borrow().chrome {
+                    let _ = chrome.evaluate_script("window.__cryoFocusAddress && window.__cryoFocusAddress()");
+                }
+            }
+        }
+        "next_tab" => {
+            if cfg!(feature = "global-shortcuts") {
+                step_tab(shared, 1);
+            }
+        }
+        "prev_tab" => {
+            if cfg!(feature = "global-shortcuts") {
+                step_tab(shared, -1);
+            }
+        }
         _ => {}
     }
+}
+
+fn step_tab(shared: &SharedState, delta: i64) {
+    {
+        let mut st = shared.borrow_mut();
+        if !st.tabs.is_empty() {
+            let pos = st
+                .tabs
+                .iter()
+                .position(|t| t.id == st.active_id)
+                .unwrap_or(0) as i64;
+            let len = st.tabs.len() as i64;
+            let next = ((pos + delta) % len + len) % len;
+            st.active_id = st.tabs[next as usize].id;
+        }
+    }
+    relayout(&mut shared.borrow_mut());
+    push_render(&shared.borrow());
 }
