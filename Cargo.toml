@@ -7,7 +7,7 @@ license = "MIT"
 authors = ["its00nly", "Cryo Browser contributors"]
 
 [features]
-default = []
+default = ["bookmarks"]
 # Enable all features: cargo build --features full
 full = [
     "session-restore",
