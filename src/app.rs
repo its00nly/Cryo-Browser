@@ -18,6 +18,7 @@ struct Tab {
     webview: WebView,
     url: String,
     title: String,
+    pinned: bool,
 }
 
 struct AppState {
@@ -28,6 +29,7 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    closed_tabs: Vec<String>,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +53,7 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        closed_tabs: Vec::new(),
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -132,7 +135,7 @@ fn push_render(st: &AppState) {
     let tabs_json: Vec<_> = st
         .tabs
         .iter()
-        .map(|t| json!({ "id": t.id, "title": t.title, "url": t.url }))
+        .map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned }))
         .collect();
     let payload = json!({
         "tabs": tabs_json,
@@ -183,6 +186,7 @@ fn spawn_tab(shared: &SharedState, initial_url: Option<String>) -> u64 {
             webview,
             url: display_url,
             title: "New Tab".into(),
+            pinned: false,
         });
         st.active_id = id;
     }
@@ -196,7 +200,10 @@ fn close_tab(shared: &SharedState, id: u64) {
     {
         let mut st = shared.borrow_mut();
         if let Some(pos) = st.tabs.iter().position(|t| t.id == id) {
-            st.tabs.remove(pos);
+            let closed = st.tabs.remove(pos);
+            if cfg!(feature = "tab-ux") && closed.url != crate::homepage::HOME_URL {
+                st.closed_tabs.push(closed.url);
+            }
             if st.tabs.is_empty() {
                 st.active_id = 0;
             } else if st.active_id == id {
@@ -326,6 +333,42 @@ fn handle_ipc(shared: &SharedState, body: &str) {
             let st = shared.borrow();
             if let Some(t) = active_tab(&st) {
                 let _ = t.webview.evaluate_script("location.reload()");
+            }
+        }
+        "toggle_pin" => {
+            if cfg!(feature = "tab-ux") {
+                if let Some(id) = msg.get("id").and_then(|v| v.as_u64()) {
+                    let mut st = shared.borrow_mut();
+                    if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == id) {
+                        tab.pinned = !tab.pinned;
+                    }
+                    drop(st);
+                    push_render(&shared.borrow());
+                }
+            }
+        }
+        "reorder_tab" => {
+            if cfg!(feature = "tab-ux") {
+                let id = msg.get("id").and_then(|v| v.as_u64());
+                let before_id = msg.get("before_id").and_then(|v| v.as_u64());
+                if let (Some(id), Some(before_id)) = (id, before_id) {
+                    let mut st = shared.borrow_mut();
+                    if let Some(from) = st.tabs.iter().position(|t| t.id == id) {
+                        let tab = st.tabs.remove(from);
+                        let to = st.tabs.iter().position(|t| t.id == before_id).unwrap_or(st.tabs.len());
+                        st.tabs.insert(to, tab);
+                    }
+                    drop(st);
+                    push_render(&shared.borrow());
+                }
+            }
+        }
+        "reopen_closed_tab" => {
+            if cfg!(feature = "tab-ux") {
+                let url = shared.borrow_mut().closed_tabs.pop();
+                if let Some(url) = url {
+                    spawn_tab(shared, Some(url));
+                }
             }
         }
         _ => {}

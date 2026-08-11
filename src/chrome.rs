@@ -25,6 +25,7 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-reopen" class="nav-btn" title="Reopen closed tab">&#9099;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
 
@@ -51,6 +52,11 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 .tab .title {{ overflow: hidden; text-overflow: ellipsis; flex: 1; }}
 .tab .close {{ opacity: 0.6; padding: 0 2px; border-radius: 3px; }}
 .tab .close:hover {{ opacity: 1; background: rgba(255,255,255,0.15); }}
+.tab .pin {{ opacity: 0.5; padding: 0 2px; }}
+.tab .pin:hover {{ opacity: 1; }}
+.tab.pinned {{ max-width: 40px; min-width: 40px; justify-content: center; }}
+.tab.pinned .title {{ display: none; }}
+.tab.dragover {{ outline: 1px dashed {accent}; }}
 .toolbar {{ display: flex; align-items: center; gap: 4px; padding: 6px 8px; height: 42px; }}
 .nav-btn {{ background: {panel}; border: 1px solid {border}; color: {text}; border-radius: 5px; width: 30px; height: 28px; cursor: pointer; font-size: 14px; flex-shrink: 0; }}
 .nav-btn:hover {{ background: {accent}; }}
@@ -83,14 +89,27 @@ function renderTabs() {
   const strip = document.getElementById('tabstrip');
   strip.innerHTML = '';
   for (const t of state.tabs) {
-    const tab = el('div', 'tab' + (t.id === state.activeId ? ' active' : ''));
+    const tab = el('div', 'tab' + (t.id === state.activeId ? ' active' : '') + (t.pinned ? ' pinned' : ''));
     tab.dataset.id = t.id;
+    tab.draggable = true;
+    const pin = el('span', 'pin', t.pinned ? '&#128204;' : '&#128205;');
+    pin.onclick = (e) => { e.stopPropagation(); post({action:'toggle_pin', id: t.id}); };
+    tab.appendChild(pin);
     const title = el('span', 'title', escapeHtml(t.title || 'New Tab'));
     tab.appendChild(title);
     const close = el('span', 'close', '&#10005;');
     close.onclick = (e) => { e.stopPropagation(); post({action:'close_tab', id: t.id}); };
     tab.appendChild(close);
     tab.onclick = () => post({action:'switch_tab', id: t.id});
+    tab.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(t.id)); });
+    tab.addEventListener('dragover', (e) => { e.preventDefault(); tab.classList.add('dragover'); });
+    tab.addEventListener('dragleave', () => tab.classList.remove('dragover'));
+    tab.addEventListener('drop', (e) => {
+      e.preventDefault();
+      tab.classList.remove('dragover');
+      const draggedId = parseInt(e.dataTransfer.getData('text/plain'), 10);
+      if (draggedId && draggedId !== t.id) post({action:'reorder_tab', id: draggedId, before_id: t.id});
+    });
     strip.appendChild(tab);
   }
 }
@@ -111,6 +130,7 @@ document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-reopen').onclick = () => post({action:'reopen_closed_tab'});
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {
