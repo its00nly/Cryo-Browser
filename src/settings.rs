@@ -29,6 +29,20 @@ impl Default for Theme {
     }
 }
 
+impl Theme {
+    pub fn light() -> Self {
+        Theme {
+            name: "light".into(),
+            background: "#f4f4f4".into(),
+            panel: "#ffffff".into(),
+            border: "#dcdcdc".into(),
+            text: "#1a1a1a".into(),
+            muted: "#666666".into(),
+            accent: "#3378ff".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]

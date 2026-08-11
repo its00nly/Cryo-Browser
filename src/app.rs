@@ -328,6 +328,29 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "toggle_theme" => {
+            if cfg!(feature = "theming") {
+                toggle_theme(shared);
+            }
+        }
         _ => {}
     }
+}
+
+fn toggle_theme(shared: &SharedState) {
+    {
+        let mut st = shared.borrow_mut();
+        st.theme = if st.theme.name == "dark" { Theme::light() } else { Theme::default() };
+        st.settings.theme = st.theme.clone();
+        st.settings.save();
+        if let Some(chrome) = &st.chrome {
+            let css_str = chrome::css(&st.theme);
+            let payload = serde_json::to_string(&css_str).unwrap_or_default();
+            let _ = chrome.evaluate_script(&format!(
+                "document.querySelector('style').textContent = {payload}; document.documentElement.setAttribute('data-theme','{}');",
+                st.theme.name
+            ));
+        }
+    }
+    push_render(&shared.borrow());
 }
