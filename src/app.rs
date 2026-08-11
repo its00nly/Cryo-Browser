@@ -9,8 +9,10 @@ use tao::window::{Window, WindowBuilder};
 use wry::http::Request;
 use wry::{Rect, WebView, WebViewBuilder};
 
+use crate::bookmarks::BookmarkStore;
 use crate::chrome;
 use crate::homepage;
+use crate::pages_bookmarks::bookmarks_page;
 use crate::settings::{Settings, Theme};
 
 struct Tab {
@@ -28,6 +30,8 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    bookmarks: BookmarkStore,
+    panel: Option<String>,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +55,8 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        bookmarks: BookmarkStore::load(),
+        panel: None,
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -101,12 +107,20 @@ fn active_tab(st: &AppState) -> Option<&Tab> {
     st.tabs.iter().find(|t| t.id == st.active_id)
 }
 
+fn chrome_height(st: &AppState) -> u32 {
+    let mut h = chrome::BASE_HEIGHT;
+    if st.panel.is_some() {
+        h += chrome::PANEL_HEIGHT;
+    }
+    h
+}
+
 fn relayout(st: &mut AppState) {
     let size = st
         .window
         .inner_size()
         .to_logical::<u32>(st.window.scale_factor());
-    let ch = chrome::BASE_HEIGHT;
+    let ch = chrome_height(st);
     if let Some(chrome) = &st.chrome {
         let _ = chrome.set_bounds(Rect {
             position: LogicalPosition::new(0, 0).into(),
@@ -134,9 +148,21 @@ fn push_render(st: &AppState) {
         .iter()
         .map(|t| json!({ "id": t.id, "title": t.title, "url": t.url }))
         .collect();
+    let bookmarked = active_tab(st)
+        .map(|t| st.bookmarks.is_bookmarked(&t.url))
+        .unwrap_or(false);
+    let bookmarks_list: Vec<_> = st
+        .bookmarks
+        .items
+        .iter()
+        .map(|b| json!({ "title": b.title, "url": b.url }))
+        .collect();
     let payload = json!({
         "tabs": tabs_json,
         "activeId": st.active_id,
+        "bookmarked": bookmarked,
+        "panel": st.panel,
+        "bookmarksList": bookmarks_list,
     });
     let _ = chrome.evaluate_script(&format!("window.__cryoRender({payload})"));
 }
@@ -250,6 +276,14 @@ fn navigate_active(shared: &SharedState, input: &str) {
     if input.is_empty() {
         return;
     }
+    if cfg!(feature = "bookmarks") && input == "cryo://bookmarks" {
+        let st = shared.borrow();
+        if let Some(tab) = active_tab(&st) {
+            let html = bookmarks_page(&st.theme, &st.bookmarks);
+            let _ = tab.webview.load_html(&html);
+        }
+        return;
+    }
     let target = normalize_url(input);
     let st = shared.borrow();
     if let Some(tab) = active_tab(&st) {
@@ -328,6 +362,57 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "toggle_bookmark" => {
+            if cfg!(feature = "bookmarks") {
+                toggle_bookmark(shared);
+            }
+        }
+        "open_bookmark" => {
+            if cfg!(feature = "bookmarks") {
+                if let Some(url) = msg.get("url").and_then(|v| v.as_str()) {
+                    navigate_active(shared, url);
+                }
+            }
+        }
+        "delete_bookmark" => {
+            if cfg!(feature = "bookmarks") {
+                if let Some(url) = msg.get("url").and_then(|v| v.as_str()) {
+                    shared.borrow_mut().bookmarks.remove(url);
+                    push_render(&shared.borrow());
+                }
+            }
+        }
+        "toggle_bookmarks_panel" => {
+            if cfg!(feature = "bookmarks") {
+                toggle_panel(shared, "bookmarks");
+            }
+        }
         _ => {}
     }
+}
+
+fn toggle_panel(shared: &SharedState, name: &str) {
+    {
+        let mut st = shared.borrow_mut();
+        st.panel = if st.panel.as_deref() == Some(name) {
+            None
+        } else {
+            Some(name.to_string())
+        };
+    }
+    relayout(&mut shared.borrow_mut());
+    push_render(&shared.borrow());
+}
+
+fn toggle_bookmark(shared: &SharedState) {
+    let entry = {
+        let st = shared.borrow();
+        active_tab(&st).map(|t| (t.title.clone(), t.url.clone()))
+    };
+    if let Some((title, url)) = entry {
+        if !url.starts_with("cryo://") {
+            shared.borrow_mut().bookmarks.toggle(&title, &url);
+        }
+    }
+    push_render(&shared.borrow());
 }

@@ -1,6 +1,7 @@
 use crate::settings::Theme;
 
 pub const BASE_HEIGHT: u32 = 76;
+pub const PANEL_HEIGHT: u32 = 240;
 
 /// Returns the full chrome UI document (tab strip, address bar, toolbar).
 /// State is pushed in from Rust via `window.__cryoRender(json)` after every
@@ -25,8 +26,11 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-star" class="nav-btn" title="Bookmark this page">&#9734;</button>
+    <button id="btn-bookmarks" class="nav-btn" title="Bookmarks">&#9776;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
+  <div id="panel" class="panel hidden"></div>
 
 <script>
 {js}
@@ -59,6 +63,14 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 #address-bar {{ width: 100%; background: {panel}; border: 1px solid {border}; color: {text}; padding: 6px 10px; border-radius: 14px; font-size: 13px; outline: none; }}
 #address-bar:focus {{ border-color: {accent}; }}
 .hidden {{ display: none; }}
+.panel {{ padding: 8px; overflow-y: auto; border-top: 1px solid {border}; }}
+.panel-item {{ display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; font-size: 12px; cursor: pointer; }}
+.panel-item:hover {{ background: {panel}; }}
+.panel-item .meta {{ flex: 1; overflow: hidden; text-overflow: ellipsis; }}
+.panel-item .del {{ opacity: 0.6; }}
+.panel-item .del:hover {{ opacity: 1; color: #ff6666; }}
+.panel-empty {{ color: {muted}; font-size: 12px; padding: 12px; text-align: center; }}
+.panel-title {{ font-size: 11px; color: {muted}; text-transform: uppercase; margin-bottom: 6px; }}
 "#,
         bg = theme.background,
         panel = theme.panel,
@@ -71,7 +83,7 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 
 fn js() -> &'static str {
     r#"
-let state = { tabs: [], activeId: null };
+let state = { tabs: [], activeId: null, bookmarked: false, panel: null, bookmarksList: [] };
 
 function post(obj) { window.ipc.postMessage(JSON.stringify(obj)); }
 
@@ -101,16 +113,42 @@ function renderToolbar() {
   if (active && document.activeElement !== bar) bar.value = active.url === 'cryo://home' ? '' : active.url;
 }
 
+function renderPanel() {
+  const panelEl = document.getElementById('panel');
+  if (!panelEl) return;
+  if (!state.panel) { panelEl.classList.add('hidden'); panelEl.innerHTML = ''; return; }
+  panelEl.classList.remove('hidden');
+  if (state.panel === 'bookmarks') {
+    let html = '<div class="panel-title">Bookmarks</div>';
+    if (!state.bookmarksList.length) html += '<div class="panel-empty">No bookmarks yet</div>';
+    for (const b of state.bookmarksList) {
+      html += `<div class="panel-item" data-url="${encodeURIComponent(b.url)}"><span class="meta">${escapeHtml(b.title || b.url)}</span><span class="del" data-del="${encodeURIComponent(b.url)}">&#10005;</span></div>`;
+    }
+    panelEl.innerHTML = html;
+    panelEl.querySelectorAll('.panel-item').forEach(item => {
+      item.onclick = (e) => {
+        if (e.target.dataset.del !== undefined) { post({action:'delete_bookmark', url: decodeURIComponent(e.target.dataset.del)}); return; }
+        post({action:'open_bookmark', url: decodeURIComponent(item.dataset.url)});
+      };
+    });
+  }
+}
+
 window.__cryoRender = function(json) {
   state = Object.assign(state, json);
   renderTabs();
   renderToolbar();
+  const starBtn = document.getElementById('btn-star');
+  if (starBtn) starBtn.classList.toggle('active', !!state.bookmarked);
+  renderPanel();
 };
 
 document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-star').onclick = () => post({action:'toggle_bookmark'});
+document.getElementById('btn-bookmarks').onclick = () => post({action:'toggle_bookmarks_panel'});
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {
