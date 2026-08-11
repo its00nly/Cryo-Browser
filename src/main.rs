@@ -1,6 +1,7 @@
 mod app;
 mod chrome;
 mod config;
+mod downloads;
 mod homepage;
 mod settings;
 

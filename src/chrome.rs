@@ -1,6 +1,7 @@
 use crate::settings::Theme;
 
 pub const BASE_HEIGHT: u32 = 76;
+pub const PANEL_HEIGHT: u32 = 240;
 
 /// Returns the full chrome UI document (tab strip, address bar, toolbar).
 /// State is pushed in from Rust via `window.__cryoRender(json)` after every
@@ -25,8 +26,10 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-downloads" class="nav-btn" title="Downloads">&#11015;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
+  <div id="panel" class="panel hidden"></div>
 
 <script>
 {js}
@@ -59,6 +62,13 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 #address-bar {{ width: 100%; background: {panel}; border: 1px solid {border}; color: {text}; padding: 6px 10px; border-radius: 14px; font-size: 13px; outline: none; }}
 #address-bar:focus {{ border-color: {accent}; }}
 .hidden {{ display: none; }}
+.panel {{ padding: 8px; overflow-y: auto; border-top: 1px solid {border}; }}
+.panel-item {{ display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; font-size: 12px; }}
+.panel-item:hover {{ background: {panel}; }}
+.panel-item .meta {{ flex: 1; overflow: hidden; text-overflow: ellipsis; }}
+.panel-item .status {{ color: {muted}; font-size: 11px; }}
+.panel-empty {{ color: {muted}; font-size: 12px; padding: 12px; text-align: center; }}
+.panel-title {{ font-size: 11px; color: {muted}; text-transform: uppercase; margin-bottom: 6px; }}
 "#,
         bg = theme.background,
         panel = theme.panel,
@@ -71,7 +81,7 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 
 fn js() -> &'static str {
     r#"
-let state = { tabs: [], activeId: null };
+let state = { tabs: [], activeId: null, panel: null, downloadsList: [] };
 
 function post(obj) { window.ipc.postMessage(JSON.stringify(obj)); }
 
@@ -101,16 +111,33 @@ function renderToolbar() {
   if (active && document.activeElement !== bar) bar.value = active.url === 'cryo://home' ? '' : active.url;
 }
 
+function renderPanel() {
+  const panelEl = document.getElementById('panel');
+  if (!panelEl) return;
+  if (!state.panel) { panelEl.classList.add('hidden'); panelEl.innerHTML = ''; return; }
+  panelEl.classList.remove('hidden');
+  if (state.panel === 'downloads') {
+    let html = '<div class="panel-title">Downloads</div>';
+    if (!state.downloadsList.length) html += '<div class="panel-empty">No downloads yet</div>';
+    for (const d of state.downloadsList) {
+      html += `<div class="panel-item"><span class="meta">${escapeHtml(d.filename)}</span><span class="status">${d.done ? (d.success ? 'done' : 'failed') : 'downloading...'}</span></div>`;
+    }
+    panelEl.innerHTML = html;
+  }
+}
+
 window.__cryoRender = function(json) {
   state = Object.assign(state, json);
   renderTabs();
   renderToolbar();
+  renderPanel();
 };
 
 document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-downloads').onclick = () => post({action:'toggle_downloads_panel'});
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {

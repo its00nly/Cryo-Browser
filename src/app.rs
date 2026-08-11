@@ -10,6 +10,7 @@ use wry::http::Request;
 use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::chrome;
+use crate::downloads::DownloadStore;
 use crate::homepage;
 use crate::settings::{Settings, Theme};
 
@@ -28,6 +29,8 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    downloads: DownloadStore,
+    panel: Option<String>,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +54,8 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        downloads: DownloadStore::default(),
+        panel: None,
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -101,12 +106,20 @@ fn active_tab(st: &AppState) -> Option<&Tab> {
     st.tabs.iter().find(|t| t.id == st.active_id)
 }
 
+fn chrome_height(st: &AppState) -> u32 {
+    let mut h = chrome::BASE_HEIGHT;
+    if st.panel.is_some() {
+        h += chrome::PANEL_HEIGHT;
+    }
+    h
+}
+
 fn relayout(st: &mut AppState) {
     let size = st
         .window
         .inner_size()
         .to_logical::<u32>(st.window.scale_factor());
-    let ch = chrome::BASE_HEIGHT;
+    let ch = chrome_height(st);
     if let Some(chrome) = &st.chrome {
         let _ = chrome.set_bounds(Rect {
             position: LogicalPosition::new(0, 0).into(),
@@ -134,9 +147,12 @@ fn push_render(st: &AppState) {
         .iter()
         .map(|t| json!({ "id": t.id, "title": t.title, "url": t.url }))
         .collect();
+    let downloads_list: Vec<_> = st.downloads.items.iter().map(|d| json!(d)).collect();
     let payload = json!({
         "tabs": tabs_json,
         "activeId": st.active_id,
+        "panel": st.panel,
+        "downloadsList": downloads_list,
     });
     let _ = chrome.evaluate_script(&format!("window.__cryoRender({payload})"));
 }
@@ -145,14 +161,31 @@ fn build_content_webview(shared: SharedState, window: &Window, id: u64) -> WebVi
     let ipc_shared = shared.clone();
     let title_shared = shared.clone();
 
-    WebViewBuilder::new()
+    let mut builder = WebViewBuilder::new()
         .with_visible(false)
         .with_ipc_handler(move |req: Request<String>| {
             handle_ipc(&ipc_shared, req.body());
         })
         .with_document_title_changed_handler(move |title: String| {
             update_tab_title(&title_shared, id, &title);
-        })
+        });
+
+    if cfg!(feature = "download-manager") {
+        let start_shared = shared.clone();
+        let done_shared = shared.clone();
+        builder = builder
+            .with_download_started_handler(move |uri: String, path: &mut std::path::PathBuf| {
+                start_shared.borrow_mut().downloads.start(&uri, path);
+                push_render(&start_shared.borrow());
+                true
+            })
+            .with_download_completed_handler(move |uri: String, path: Option<std::path::PathBuf>, success: bool| {
+                done_shared.borrow_mut().downloads.complete(&uri, path, success);
+                push_render(&done_shared.borrow());
+            });
+    }
+
+    builder
         .build_as_child(window)
         .expect("failed to build content webview")
 }
@@ -328,6 +361,24 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "toggle_downloads_panel" => {
+            if cfg!(feature = "download-manager") {
+                toggle_panel(shared, "downloads");
+            }
+        }
         _ => {}
     }
+}
+
+fn toggle_panel(shared: &SharedState, name: &str) {
+    {
+        let mut st = shared.borrow_mut();
+        st.panel = if st.panel.as_deref() == Some(name) {
+            None
+        } else {
+            Some(name.to_string())
+        };
+    }
+    relayout(&mut shared.borrow_mut());
+    push_render(&shared.borrow());
 }
