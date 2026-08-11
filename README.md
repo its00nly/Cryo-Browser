@@ -1,1 +1,1 @@
-This is the first version of a minimalist browser i'm making, it has just the basics, like undo and redo, refresh, downloads, address bar, tabs, and duckduckgo as the search engine, it loads insanely fast.
+You can check virus total btw, its not a virus.
