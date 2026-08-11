@@ -11,6 +11,7 @@ use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::chrome;
 use crate::homepage;
+use crate::session::Session;
 use crate::settings::{Settings, Theme};
 
 struct Tab {
@@ -71,7 +72,18 @@ pub fn run() {
     };
     state.borrow_mut().chrome = Some(chrome_webview);
 
-    spawn_tab(&state, None);
+    let restored_urls = if cfg!(feature = "session-restore") {
+        Session::load().urls
+    } else {
+        Vec::new()
+    };
+    if restored_urls.is_empty() {
+        spawn_tab(&state, None);
+    } else {
+        for url in restored_urls {
+            spawn_tab(&state, Some(url));
+        }
+    }
 
     relayout(&mut state.borrow_mut());
     push_render(&state.borrow());
@@ -83,7 +95,17 @@ pub fn run() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                state.borrow().settings.save();
+                let st = state.borrow();
+                st.settings.save();
+                if cfg!(feature = "session-restore") {
+                    let urls: Vec<String> = st
+                        .tabs
+                        .iter()
+                        .map(|t| t.url.clone())
+                        .filter(|u| u != homepage::HOME_URL)
+                        .collect();
+                    Session { urls }.save();
+                }
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
