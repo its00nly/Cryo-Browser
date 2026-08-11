@@ -11,6 +11,7 @@ use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::chrome;
 use crate::homepage;
+use crate::scripts::{FIND_SCRIPT, FIND_STEP_SCRIPT};
 use crate::settings::{Settings, Theme};
 
 struct Tab {
@@ -28,6 +29,9 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    find_open: bool,
+    find_count: usize,
+    find_index: i64,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +55,9 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        find_open: false,
+        find_count: 0,
+        find_index: -1,
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -137,6 +144,9 @@ fn push_render(st: &AppState) {
     let payload = json!({
         "tabs": tabs_json,
         "activeId": st.active_id,
+        "findOpen": st.find_open,
+        "findCount": st.find_count,
+        "findIndex": st.find_index,
     });
     let _ = chrome.evaluate_script(&format!("window.__cryoRender({payload})"));
 }
@@ -328,6 +338,74 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "toggle_find" => {
+            if cfg!(feature = "find-in-page") {
+                toggle_find(shared);
+            }
+        }
+        "find_query" => {
+            if cfg!(feature = "find-in-page") {
+                if let Some(q) = msg.get("q").and_then(|v| v.as_str()) {
+                    run_find(shared, q);
+                }
+            }
+        }
+        "find_step" => {
+            if cfg!(feature = "find-in-page") {
+                let delta = msg.get("delta").and_then(|v| v.as_i64()).unwrap_or(1);
+                step_find(shared, delta);
+            }
+        }
+        "report_find_result" => {
+            if cfg!(feature = "find-in-page") {
+                let count = msg.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let index = msg.get("index").and_then(|v| v.as_i64()).unwrap_or(-1);
+                let mut st = shared.borrow_mut();
+                st.find_count = count;
+                st.find_index = index;
+                drop(st);
+                push_render(&shared.borrow());
+            }
+        }
         _ => {}
+    }
+}
+
+fn toggle_find(shared: &SharedState) {
+    let now_open;
+    {
+        let mut st = shared.borrow_mut();
+        st.find_open = !st.find_open;
+        now_open = st.find_open;
+        if !now_open {
+            st.find_count = 0;
+            st.find_index = -1;
+        }
+    }
+    if !now_open {
+        run_find(shared, "");
+    }
+    push_render(&shared.borrow());
+    if now_open {
+        if let Some(chrome) = &shared.borrow().chrome {
+            let _ = chrome.evaluate_script("window.__cryoFocusFind && window.__cryoFocusFind()");
+        }
+    }
+}
+
+fn run_find(shared: &SharedState, query: &str) {
+    let st = shared.borrow();
+    if let Some(tab) = active_tab(&st) {
+        let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = FIND_SCRIPT.replace("__QUERY__", &escaped);
+        let _ = tab.webview.evaluate_script(&script);
+    }
+}
+
+fn step_find(shared: &SharedState, delta: i64) {
+    let st = shared.borrow();
+    if let Some(tab) = active_tab(&st) {
+        let script = FIND_STEP_SCRIPT.replace("__DELTA__", &delta.to_string());
+        let _ = tab.webview.evaluate_script(&script);
     }
 }

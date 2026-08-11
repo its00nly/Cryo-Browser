@@ -25,7 +25,15 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-find" class="nav-btn" title="Find in page">&#128269;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
+  </div>
+  <div id="findbar" class="findbar hidden">
+    <input id="find-input" autocomplete="off" spellcheck="false" placeholder="Find in page">
+    <span id="find-count" class="find-count">0/0</span>
+    <button id="find-prev" class="nav-btn" title="Previous">&#8593;</button>
+    <button id="find-next" class="nav-btn" title="Next">&#8595;</button>
+    <button id="find-close" class="nav-btn" title="Close">&#10005;</button>
   </div>
 
 <script>
@@ -59,6 +67,9 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 #address-bar {{ width: 100%; background: {panel}; border: 1px solid {border}; color: {text}; padding: 6px 10px; border-radius: 14px; font-size: 13px; outline: none; }}
 #address-bar:focus {{ border-color: {accent}; }}
 .hidden {{ display: none; }}
+.findbar {{ display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid {border}; }}
+.findbar #find-input {{ flex: 1; background: {panel}; border: 1px solid {border}; color: {text}; padding: 6px 10px; border-radius: 8px; font-size: 12px; outline: none; }}
+.find-count {{ font-size: 11px; color: {muted}; min-width: 44px; text-align: center; }}
 "#,
         bg = theme.background,
         panel = theme.panel,
@@ -105,12 +116,31 @@ window.__cryoRender = function(json) {
   state = Object.assign(state, json);
   renderTabs();
   renderToolbar();
+  const bar = document.getElementById('findbar');
+  if (bar) {
+    bar.classList.toggle('hidden', !state.findOpen);
+    if (state.findOpen) {
+      document.getElementById('find-count').textContent =
+        (state.findCount ? state.findIndex + 1 : 0) + '/' + (state.findCount || 0);
+    }
+  }
 };
 
 document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-find').onclick = () => post({action:'toggle_find'});
+document.getElementById('find-close').onclick = () => post({action:'toggle_find'});
+document.getElementById('find-prev').onclick = () => post({action:'find_step', delta: -1});
+document.getElementById('find-next').onclick = () => post({action:'find_step', delta: 1});
+const findInput = document.getElementById('find-input');
+findInput.addEventListener('input', () => post({action:'find_query', q: findInput.value}));
+findInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') post({action:'find_step', delta: e.shiftKey ? -1 : 1});
+  if (e.key === 'Escape') post({action:'toggle_find'});
+});
+window.__cryoFocusFind = function() { findInput.focus(); findInput.select(); };
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {
