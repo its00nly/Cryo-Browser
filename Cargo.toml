@@ -1,0 +1,38 @@
+[package]
+name = "cryo-browser"
+version = "0.1.0"
+edition = "2021"
+description = "Cryo Browser - a lightweight tabbed browser built on tao/wry"
+license = "MIT"
+
+[[bin]]
+name = "cryo-browser"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.30"
+wry = { version = "0.47" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+
+# Each of these corresponds to an independent feature PR layered on top of
+# this core browser. None of them are required for the core app to build
+# and run; any subset can be merged/enabled without breaking the others.
+[features]
+default = []
+session-restore = []
+bookmarks = []
+history = []
+tab-ux = []
+global-shortcuts = []
+find-in-page = []
+download-manager = []
+privacy-mode = []
+devtools = []
+theming = []
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
