@@ -9,8 +9,10 @@ use tao::window::{Window, WindowBuilder};
 use wry::http::Request;
 use wry::{Rect, WebView, WebViewBuilder};
 
+use crate::blocklist;
 use crate::chrome;
 use crate::homepage;
+use crate::pages_blocked::blocked_page;
 use crate::settings::{Settings, Theme};
 
 struct Tab {
@@ -28,6 +30,7 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    privacy_mode: bool,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +54,7 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        privacy_mode: true,
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -137,6 +141,7 @@ fn push_render(st: &AppState) {
     let payload = json!({
         "tabs": tabs_json,
         "activeId": st.active_id,
+        "privacyMode": st.privacy_mode,
     });
     let _ = chrome.evaluate_script(&format!("window.__cryoRender({payload})"));
 }
@@ -145,14 +150,23 @@ fn build_content_webview(shared: SharedState, window: &Window, id: u64) -> WebVi
     let ipc_shared = shared.clone();
     let title_shared = shared.clone();
 
-    WebViewBuilder::new()
+    let mut builder = WebViewBuilder::new()
         .with_visible(false)
         .with_ipc_handler(move |req: Request<String>| {
             handle_ipc(&ipc_shared, req.body());
         })
         .with_document_title_changed_handler(move |title: String| {
             update_tab_title(&title_shared, id, &title);
-        })
+        });
+
+    if cfg!(feature = "privacy-mode") {
+        let nav_shared = shared.clone();
+        builder = builder.with_navigation_handler(move |url: String| {
+            !(nav_shared.borrow().privacy_mode && blocklist::is_blocked(&url))
+        });
+    }
+
+    builder
         .build_as_child(window)
         .expect("failed to build content webview")
 }
@@ -251,6 +265,16 @@ fn navigate_active(shared: &SharedState, input: &str) {
         return;
     }
     let target = normalize_url(input);
+    if cfg!(feature = "privacy-mode") {
+        let st = shared.borrow();
+        if st.privacy_mode && blocklist::is_blocked(&target) {
+            if let Some(tab) = active_tab(&st) {
+                let html = blocked_page(&st.theme, &target);
+                let _ = tab.webview.load_html(&html);
+            }
+            return;
+        }
+    }
     let st = shared.borrow();
     if let Some(tab) = active_tab(&st) {
         let _ = tab.webview.load_url(&target);
@@ -326,6 +350,15 @@ fn handle_ipc(shared: &SharedState, body: &str) {
             let st = shared.borrow();
             if let Some(t) = active_tab(&st) {
                 let _ = t.webview.evaluate_script("location.reload()");
+            }
+        }
+        "toggle_privacy" => {
+            if cfg!(feature = "privacy-mode") {
+                {
+                    let mut st = shared.borrow_mut();
+                    st.privacy_mode = !st.privacy_mode;
+                }
+                push_render(&shared.borrow());
             }
         }
         _ => {}

@@ -25,6 +25,7 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-privacy" class="nav-btn" title="Toggle privacy/blocking">&#128737;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
 
@@ -105,12 +106,15 @@ window.__cryoRender = function(json) {
   state = Object.assign(state, json);
   renderTabs();
   renderToolbar();
+  const privacyBtn = document.getElementById('btn-privacy');
+  if (privacyBtn) privacyBtn.classList.toggle('active', !!state.privacyMode);
 };
 
 document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-privacy').onclick = () => post({action:'toggle_privacy'});
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {
