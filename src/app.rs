@@ -10,7 +10,9 @@ use wry::http::Request;
 use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::chrome;
+use crate::history::HistoryStore;
 use crate::homepage;
+use crate::pages_history::history_page;
 use crate::settings::{Settings, Theme};
 
 struct Tab {
@@ -28,6 +30,7 @@ struct AppState {
     next_id: u64,
     settings: Settings,
     theme: Theme,
+    history: HistoryStore,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -51,6 +54,7 @@ pub fn run() {
         next_id: 1,
         settings,
         theme,
+        history: HistoryStore::load(),
     }));
 
     let chrome_html = chrome::html(&state.borrow().theme);
@@ -228,6 +232,7 @@ fn switch_tab(shared: &SharedState, id: u64) {
 }
 
 fn update_tab_title(shared: &SharedState, id: u64, title: &str) {
+    let mut recorded: Option<(String, String)> = None;
     {
         let mut st = shared.borrow_mut();
         let current_url = st.tabs.iter().find(|t| t.id == id).and_then(|t| t.webview.url().ok());
@@ -240,6 +245,12 @@ fn update_tab_title(shared: &SharedState, id: u64, title: &str) {
                     tab.url = url_now;
                 }
             }
+            recorded = Some((tab.title.clone(), tab.url.clone()));
+        }
+    }
+    if cfg!(feature = "history") {
+        if let Some((t, u)) = recorded {
+            shared.borrow_mut().history.record(&t, &u);
         }
     }
     push_render(&shared.borrow());
@@ -248,6 +259,14 @@ fn update_tab_title(shared: &SharedState, id: u64, title: &str) {
 fn navigate_active(shared: &SharedState, input: &str) {
     let input = input.trim();
     if input.is_empty() {
+        return;
+    }
+    if cfg!(feature = "history") && input == "cryo://history" {
+        let st = shared.borrow();
+        if let Some(tab) = active_tab(&st) {
+            let html = history_page(&st.theme, &st.history);
+            let _ = tab.webview.load_html(&html);
+        }
         return;
     }
     let target = normalize_url(input);
@@ -328,6 +347,26 @@ fn handle_ipc(shared: &SharedState, body: &str) {
                 let _ = t.webview.evaluate_script("location.reload()");
             }
         }
+        "query_history" => {
+            if cfg!(feature = "history") {
+                if let Some(q) = msg.get("q").and_then(|v| v.as_str()) {
+                    suggest_from_history(shared, q);
+                }
+            }
+        }
         _ => {}
     }
+}
+
+fn suggest_from_history(shared: &SharedState, query: &str) {
+    let st = shared.borrow();
+    let Some(chrome) = &st.chrome else { return };
+    let items: Vec<_> = st
+        .history
+        .suggestions(query, 6)
+        .into_iter()
+        .map(|e| json!({ "title": e.title, "url": e.url }))
+        .collect();
+    let payload = json!(items);
+    let _ = chrome.evaluate_script(&format!("window.__cryoSuggest({payload})"));
 }

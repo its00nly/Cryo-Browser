@@ -24,7 +24,9 @@ pub fn html(theme: &Theme) -> String {
     <button id="btn-reload" class="nav-btn" title="Reload">&#8635;</button>
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
+      <div id="suggestions" class="suggestions hidden"></div>
     </div>
+    <button id="btn-history" class="nav-btn" title="History">&#128337;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
 
@@ -59,6 +61,9 @@ body {{ background: {bg}; color: {text}; user-select: none; }}
 #address-bar {{ width: 100%; background: {panel}; border: 1px solid {border}; color: {text}; padding: 6px 10px; border-radius: 14px; font-size: 13px; outline: none; }}
 #address-bar:focus {{ border-color: {accent}; }}
 .hidden {{ display: none; }}
+.suggestions {{ position: absolute; top: 34px; left: 0; right: 0; background: {panel}; border: 1px solid {border}; border-radius: 8px; overflow: hidden; z-index: 10; }}
+.suggestions .item {{ padding: 8px 12px; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.suggestions .item:hover {{ background: {accent}; }}
 "#,
         bg = theme.background,
         panel = theme.panel,
@@ -107,17 +112,30 @@ window.__cryoRender = function(json) {
   renderToolbar();
 };
 
+window.__cryoSuggest = function(items) {
+  const box = document.getElementById('suggestions');
+  if (!items || !items.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.innerHTML = items.map(it => `<div class="item" data-url="${encodeURIComponent(it.url)}">${escapeHtml(it.title || it.url)} &mdash; <span style="opacity:.6">${escapeHtml(it.url)}</span></div>`).join('');
+  box.classList.remove('hidden');
+  box.querySelectorAll('.item').forEach(item => {
+    item.onclick = () => { post({action:'navigate', url: decodeURIComponent(item.dataset.url)}); box.classList.add('hidden'); };
+  });
+};
+
 document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-history').onclick = () => post({action:'navigate', url: 'cryo://history'});
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { post({action:'navigate', url: addressBar.value}); }
-  if (e.key === 'Escape') { addressBar.blur(); }
+  if (e.key === 'Enter') { post({action:'navigate', url: addressBar.value}); document.getElementById('suggestions').classList.add('hidden'); }
+  if (e.key === 'Escape') { addressBar.blur(); document.getElementById('suggestions').classList.add('hidden'); }
 });
 addressBar.addEventListener('focus', () => addressBar.select());
+addressBar.addEventListener('input', () => post({action:'query_history', q: addressBar.value}));
+addressBar.addEventListener('blur', () => setTimeout(() => document.getElementById('suggestions').classList.add('hidden'), 150));
 
 window.__cryoFocusAddress = function() { addressBar.focus(); addressBar.select(); };
 "#

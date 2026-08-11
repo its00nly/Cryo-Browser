@@ -1,7 +1,9 @@
 mod app;
 mod chrome;
 mod config;
+mod history;
 mod homepage;
+mod pages_history;
 mod settings;
 
 // (module declaration order kept stable so feature branches can append
