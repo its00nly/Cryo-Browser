@@ -25,6 +25,7 @@ pub fn html(theme: &Theme) -> String {
     <div class="address-wrap">
       <input id="address-bar" autocomplete="off" spellcheck="false" placeholder="Search or enter a URL">
     </div>
+    <button id="btn-devtools" class="nav-btn" title="Toggle DevTools (F12)">&#128295;</button>
     <button id="btn-new-tab" class="nav-btn" title="New tab">+</button>
   </div>
 
@@ -111,6 +112,8 @@ document.getElementById('btn-back').onclick = () => post({action:'back'});
 document.getElementById('btn-forward').onclick = () => post({action:'forward'});
 document.getElementById('btn-reload').onclick = () => post({action:'reload'});
 document.getElementById('btn-new-tab').onclick = () => post({action:'new_tab'});
+document.getElementById('btn-devtools').onclick = () => post({action:'toggle_devtools'});
+window.addEventListener('keydown', (e) => { if (e.key === 'F12') { e.preventDefault(); post({action:'toggle_devtools'}); } });
 
 const addressBar = document.getElementById('address-bar');
 addressBar.addEventListener('keydown', (e) => {

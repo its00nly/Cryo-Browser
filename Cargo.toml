@@ -29,7 +29,7 @@ global-shortcuts = []
 find-in-page = []
 download-manager = []
 privacy-mode = []
-devtools = []
+devtools = ["wry/devtools"]
 theming = []
 
 [profile.release]

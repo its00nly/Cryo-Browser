@@ -59,6 +59,7 @@ pub fn run() {
         let st = state.borrow();
         WebViewBuilder::new()
             .with_html(chrome_html)
+            .with_devtools(cfg!(feature = "devtools"))
             .with_ipc_handler(move |req: Request<String>| {
                 handle_ipc(&ipc_shared, req.body());
             })
@@ -141,12 +142,25 @@ fn push_render(st: &AppState) {
     let _ = chrome.evaluate_script(&format!("window.__cryoRender({payload})"));
 }
 
+#[cfg(any(debug_assertions, feature = "devtools"))]
+fn toggle_devtools_for(webview: &WebView) {
+    if webview.is_devtools_open() {
+        webview.close_devtools();
+    } else {
+        webview.open_devtools();
+    }
+}
+
+#[cfg(not(any(debug_assertions, feature = "devtools")))]
+fn toggle_devtools_for(_webview: &WebView) {}
+
 fn build_content_webview(shared: SharedState, window: &Window, id: u64) -> WebView {
     let ipc_shared = shared.clone();
     let title_shared = shared.clone();
 
     WebViewBuilder::new()
         .with_visible(false)
+        .with_devtools(cfg!(feature = "devtools"))
         .with_ipc_handler(move |req: Request<String>| {
             handle_ipc(&ipc_shared, req.body());
         })
@@ -326,6 +340,14 @@ fn handle_ipc(shared: &SharedState, body: &str) {
             let st = shared.borrow();
             if let Some(t) = active_tab(&st) {
                 let _ = t.webview.evaluate_script("location.reload()");
+            }
+        }
+        "toggle_devtools" => {
+            if cfg!(feature = "devtools") {
+                let st = shared.borrow();
+                if let Some(t) = active_tab(&st) {
+                    toggle_devtools_for(&t.webview);
+                }
             }
         }
         _ => {}
