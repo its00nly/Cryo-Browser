@@ -1,0 +1,48 @@
+[package]
+name = "cryo-browser"
+version = "0.1.0"
+edition = "2021"
+description = "Cryo Browser — a lightweight multi-tab browser (Rust rewrite)"
+license = "MIT"
+authors = ["its00nly", "Cryo Browser contributors"]
+
+[features]
+default = ["full"]
+# Enable all features: cargo build --features full
+full = [
+    "session-restore",
+    "bookmarks",
+    "history",
+    "tab-ux",
+    "global-shortcuts",
+    "find-in-page",
+    "download-manager",
+    "privacy-mode",
+    "devtools",
+    "theming",
+]
+session-restore = ["dep:dirs", "dep:chrono"]
+bookmarks = ["dep:dirs"]
+history = ["dep:dirs", "dep:chrono"]
+tab-ux = []
+global-shortcuts = []
+find-in-page = []
+download-manager = []
+privacy-mode = ["dep:dirs"]
+devtools = ["wry/devtools"]
+theming = []
+
+[dependencies]
+tao = "0.30"
+wry = "0.48"
+url = "2"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = { version = "6", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"], optional = true }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
